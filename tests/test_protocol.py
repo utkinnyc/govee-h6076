@@ -6,9 +6,9 @@ import tempfile
 import unittest
 from unittest import mock
 
-from govee_ble import protocol as P
-from govee_ble.config import ConfigError, load_roles, validate_roles
-from govee_ble.scenes import SCENES, lamp_setting, setting_frames
+from govee_h6076 import protocol as P
+from govee_h6076.config import ConfigError, load_roles, validate_roles
+from govee_h6076.scenes import SCENES, lamp_setting, setting_frames
 
 # Fictional lamp ids, used only in tests and examples.
 ROLES = {"key": "A1B2", "fill": "C3D4", "back": "E5F6", "far": "0A0B"}
@@ -102,7 +102,7 @@ class Config(unittest.TestCase):
     def test_missing_default_config_means_no_roles(self):
         with tempfile.TemporaryDirectory() as d, \
                 mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": d}, clear=False):
-            os.environ.pop("GOVEE_BLE_CONFIG", None)
+            os.environ.pop("GOVEE_H6076_CONFIG", None)
             self.assertEqual(load_roles(), {})
 
     def test_explicit_config_must_exist_and_parse(self):

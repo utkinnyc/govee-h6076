@@ -1,7 +1,7 @@
 """Govee H6076 Bluetooth LE protocol: 20-byte frames and the encrypted-channel cipher.
 
-Pure functions, no Bluetooth. The protocol was reverse-engineered by the community; see the
-"Protocol and attribution" section of the README for sources.
+Pure functions, no Bluetooth. The protocol was reverse-engineered by the community; see
+docs/PROTOCOL.md for the frames and the sources.
 """
 
 from __future__ import annotations

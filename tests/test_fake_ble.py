@@ -1,15 +1,16 @@
 """Light and CLI against a fake lamp that speaks the encrypted protocol. No Bluetooth needed."""
 
 import asyncio
+import contextlib
 import io
 import os
 import tempfile
 import json
 import unittest
 
-from govee_ble import protocol as P
-from govee_ble.cli import run
-from govee_ble.light import ConnectionFailed, DiscoveredLight, Light, NoAcknowledgement
+from govee_h6076 import protocol as P
+from govee_h6076.cli import run
+from govee_h6076.light import ConnectionFailed, DiscoveredLight, Light, NoAcknowledgement
 
 SESSION_KEY = bytes(range(0x10, 0x20))
 
@@ -261,5 +262,18 @@ class CliTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(out.count("scene "), 12)
 
 
+class VersionTests(unittest.TestCase):
+    def test_version_flag_prints_the_package_version(self):
+        from govee_h6076 import __version__
+        from govee_h6076.cli import parser
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as exit_:
+            parser().parse_args(["--version"])
+        self.assertEqual(exit_.exception.code, 0)
+        self.assertEqual(out.getvalue().strip(), f"govee-h6076 {__version__}")
+
+
 if __name__ == "__main__":
     unittest.main()
+

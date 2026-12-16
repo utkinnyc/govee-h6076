@@ -1,23 +1,54 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "govee-ble"
-version = "0.1.0"
-description = "Control Govee H6076 lamps over Bluetooth LE, with no Govee account or cloud"
+name = "govee-h6076"
+dynamic = ["version"]
+description = "Async Python library and CLI for Govee H6076 lamps over Bluetooth LE, with no Govee account or cloud"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Utkarsh Khandelwal" }]
 requires-python = ">=3.10"
 dependencies = [
     "bleak>=0.22",
     "cryptography>=41",
 ]
+keywords = ["govee", "h6076", "lamp", "light", "bluetooth", "ble"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Framework :: AsyncIO",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Home Automation",
+    "Topic :: System :: Hardware",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://github.com/utkinnyc/govee-h6076"
+Documentation = "https://github.com/utkinnyc/govee-h6076#readme"
+Protocol = "https://github.com/utkinnyc/govee-h6076/blob/main/docs/PROTOCOL.md"
+Issues = "https://github.com/utkinnyc/govee-h6076/issues"
 
 [project.scripts]
-govee-ble = "govee_ble.cli:main"
+govee-h6076 = "govee_h6076.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "govee_h6076.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-govee_ble = ["py.typed"]
+govee_h6076 = ["py.typed"]

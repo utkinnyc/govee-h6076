@@ -1,4 +1,4 @@
-"""govee-ble: control Govee H6076 lamps over Bluetooth LE.
+"""govee-h6076: control Govee H6076 lamps over Bluetooth LE.
 
 Commands that change lamps need --lamp (repeatable) or --all, so nothing is switched by accident.
 --lamp takes a lamp id (the advertised name's suffix, e.g. A1B2), a Bluetooth address, or a role
@@ -6,12 +6,12 @@ from your config file. Exit status: 0 when every targeted lamp acknowledged ever
 1 when any lamp failed (not found, could not connect, or did not acknowledge), 2 on usage errors.
 
 examples:
-  govee-ble scan
-  govee-ble state --all
-  govee-ble white 5600 --lamp key
-  govee-ble color ff8000 --lamp A1B2 --lamp C3D4
-  govee-ble scene tungsten --all
-  govee-ble cycle --hold 5 --all
+  govee-h6076 scan
+  govee-h6076 state --all
+  govee-h6076 white 5600 --lamp key
+  govee-h6076 color ff8000 --lamp A1B2 --lamp C3D4
+  govee-h6076 scene tungsten --all
+  govee-h6076 cycle --hold 5 --all
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ import asyncio
 import sys
 from collections.abc import Awaitable, Callable, Sequence
 
+from . import __version__
 from . import protocol as P
 from .config import ConfigError, default_path, load_roles
 from .light import ClientFactory, DiscoveredLight, Light, discover
@@ -39,8 +40,9 @@ class SelectError(Exception):
 
 
 def parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="govee-ble", description=__doc__,
+    ap = argparse.ArgumentParser(prog="govee-h6076", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = ap.add_subparsers(dest="command", required=True, metavar="command")
 
     def cmd(name: str, help: str, targets: bool = True) -> argparse.ArgumentParser:
@@ -65,7 +67,7 @@ def parser() -> argparse.ArgumentParser:
     cmd("white", "switch on at a white colour temperature").add_argument(
         "kelvin", type=int, help=f"{P.KELVIN_RANGE[0]}-{P.KELVIN_RANGE[1]}")
     cmd("brightness", "set brightness").add_argument("percent", type=int, help="1-100")
-    cmd("scene", "apply one scene").add_argument("name", help="see 'govee-ble scenes'")
+    cmd("scene", "apply one scene").add_argument("name", help="see 'govee-h6076 scenes'")
     cmd("cycle", "step through every scene").add_argument(
         "--hold", type=float, default=5.0, help="seconds to hold each scene (default 5)")
     return ap
@@ -113,25 +115,25 @@ async def run(argv: Sequence[str] | None = None, *, scanner: Scanner = discover,
         if a.lamp and a.all:
             raise UsageError("pass --lamp or --all, not both")
     except (UsageError, ConfigError, ValueError) as e:
-        print(f"govee-ble: {e}", file=err)
+        print(f"govee-h6076: {e}", file=err)
         return 2
 
     unknown = [w for w in a.lamp if w not in roles and not looks_like_lamp(w)]
     if unknown:
-        print(f"govee-ble: unknown role or lamp id: {', '.join(unknown)} "
+        print(f"govee-h6076: unknown role or lamp id: {', '.join(unknown)} "
               f"(roles: {', '.join(roles) or 'none configured'})", file=err)
         return 2
 
     try:
         lamps = select(await scanner(a.scan_timeout), a.lamp, roles)
     except SelectError as e:
-        print(f"govee-ble: {e}", file=err)
+        print(f"govee-h6076: {e}", file=err)
         return 1
     except Exception as e:  # Bluetooth off, no permission, ...
-        print(f"govee-ble: scan failed: {e}", file=err)
+        print(f"govee-h6076: scan failed: {e}", file=err)
         return 1
     if not lamps:
-        print("govee-ble: no Govee H6076 lamps found (Bluetooth on? lamps powered? "
+        print("govee-h6076: no Govee H6076 lamps found (Bluetooth on? lamps powered? "
               "Govee app closed?)", file=err)
         return 1
 
@@ -193,7 +195,7 @@ async def run(argv: Sequence[str] | None = None, *, scanner: Scanner = discover,
             print(f"scene {name}: {scene['about']}", file=out)
             missing = scene_roles(scene) - mapped
             if missing:
-                print(f"govee-ble: warning: role {', '.join(sorted(missing))} is not in your "
+                print(f"govee-h6076: warning: role {', '.join(sorted(missing))} is not in your "
                       f"config; those lamps get the scene's default", file=err)
             async def apply(light: Light, scene=scene) -> str:
                 await light.send_all(setting_frames(lamp_setting(scene, light.id, roles)))

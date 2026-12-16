@@ -1,7 +1,7 @@
 """User-owned config: which lamp id plays which role. Lives outside the package.
 
-Lookup order: an explicit path, ``$GOVEE_BLE_CONFIG``, then
-``$XDG_CONFIG_HOME/govee-ble/config.json`` (default ``~/.config/govee-ble/config.json``).
+Lookup order: an explicit path, ``$GOVEE_H6076_CONFIG``, then
+``$XDG_CONFIG_HOME/govee-h6076/config.json`` (default ``~/.config/govee-h6076/config.json``).
 A missing file means no roles. Format::
 
     {"roles": {"key": "A1B2", "fill": "C3D4"}}
@@ -22,11 +22,11 @@ class ConfigError(ValueError):
 
 
 def default_path() -> Path:
-    env = os.environ.get("GOVEE_BLE_CONFIG")
+    env = os.environ.get("GOVEE_H6076_CONFIG")
     if env:
         return Path(env).expanduser()
     base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
-    return Path(base) / "govee-ble" / "config.json"
+    return Path(base) / "govee-h6076" / "config.json"
 
 
 def load_roles(path: str | os.PathLike[str] | None = None) -> dict[str, str]:
@@ -35,7 +35,7 @@ def load_roles(path: str | os.PathLike[str] | None = None) -> dict[str, str]:
     try:
         data = json.loads(p.read_text())
     except FileNotFoundError:
-        if path or os.environ.get("GOVEE_BLE_CONFIG"):
+        if path or os.environ.get("GOVEE_H6076_CONFIG"):
             raise ConfigError(f"config not found: {p}") from None
         return {}
     except (OSError, ValueError) as e:
