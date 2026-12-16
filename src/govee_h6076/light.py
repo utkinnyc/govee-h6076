@@ -230,7 +230,7 @@ class Light:
         await self.command(P.color(r, g, b))
 
     async def apply(self, setting: Setting) -> None:
-        """Apply a scene setting (see :mod:`govee_ble.scenes`)."""
+        """Apply a scene setting (see :mod:`govee_h6076.scenes`)."""
         await self.send_all(setting_frames(setting))
 
     async def send_all(self, frames: Iterable[bytes]) -> None:
