@@ -25,23 +25,19 @@ It is not affiliated with or endorsed by Govee. The Bluetooth protocol is docume
 Each lamp accepts one Bluetooth connection at a time, so close the Govee Home app (or anything else
 connected to the lamp) first. Lamps keep their state after `govee-h6076` disconnects.
 
-## Install (private)
+## Install
 
 Requires Python 3.10 or newer and a Bluetooth LE adapter supported by
 [bleak](https://github.com/hbldh/bleak) (macOS, Linux with BlueZ, Windows).
 
 ```sh
-# straight from the private Git repository (needs your GitHub SSH access)
-python -m pip install "git+ssh://git@github.com/utkinnyc/govee-h6076.git@v0.1.0"
-
-# or from a clone
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install .
+# After the first PyPI release
+python -m pip install govee-h6076
 ```
 
-Each tagged version also has a private GitHub release with the wheel and source archive attached.
-The package is not on PyPI yet.
+Release wheels include the compiled Rust extension. Installing from a source archive or
+checkout requires Cargo and Rust 1.85 or newer. Until the first PyPI release, use the
+checkout instructions under Development.
 
 On macOS, the terminal app running `govee-h6076` needs Bluetooth permission (System Settings ›
 Privacy & Security › Bluetooth) the first time it scans.
@@ -161,17 +157,28 @@ licensed). Frames, the encrypted channel, the handshake and the sources are in
 
 ## Development
 
+The allocation-free Rust crate in `rust/core` owns packet construction, checksums, and
+the protocol's stream cipher for trailing bytes. The Python package uses it through
+PyO3 and Maturin. Bluetooth, randomness, and AES come from the host platform.
+
 ```sh
-python3 -m venv .venv && .venv/bin/pip install -e .
-.venv/bin/python -m unittest discover -s tests    # offline: frames, cipher, scenes, config,
-                                                  # and a fake lamp for Light and the CLI
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+python -B -m unittest discover -s tests
+cargo test --manifest-path rust/core/Cargo.toml
 ```
 
-The tests never touch Bluetooth. CI runs them on every push and pull request.
+Reinstall after changing Rust code. The tests use a simulated lamp and never touch
+Bluetooth. For a native embedded build, install the Rust target and build the core directly.
 
-To release, bump `__version__` in `src/govee_h6076/__init__.py`, merge, then push a matching tag
-(`git tag v0.1.1 && git push origin v0.1.1`). The Release workflow runs the tests, builds the
-wheel and source archive, and attaches them to a private GitHub release.
+```sh
+rustup target add riscv32imafc-unknown-none-elf
+cargo build --release --manifest-path rust/core/Cargo.toml --target riscv32imafc-unknown-none-elf
+```
+
+The release workflow checks the wheels and source distribution before publishing a
+matching version tag to PyPI and GitHub. Pull requests and ordinary pushes run checks only.
 
 ## Limitations
 
