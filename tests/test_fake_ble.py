@@ -62,6 +62,8 @@ class FakeLamp:
         plain = cipher.decrypt(data) if cipher else bytes(data)
         self.written.append(plain)
         head = plain[:2]
+        if head == b"\xe7\x02":
+            self._cipher = P.FrameCipher(SESSION_KEY)
         if head in self.ignore:
             return
         if head == b"\xe7\x01":
@@ -69,7 +71,6 @@ class FakeLamp:
                 self._notify(P.frame(0xE7, 0x01, *SESSION_KEY), cipher)
         elif head == b"\xe7\x02":
             self._notify(P.frame(0xE7, 0x02), cipher)
-            self._cipher = P.FrameCipher(SESSION_KEY)
         elif head == b"\xaa\x01":
             self._notify(P.frame(0xAA, 0x01, int(self.on)), cipher)
         elif head == b"\x33\x01":
@@ -104,6 +105,29 @@ class LightTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(fake.on)
         self.assertEqual(fake.brightness, 40)
         self.assertEqual(fake.disconnects, 1)
+
+    async def test_lost_confirmation_still_uses_session_key(self):
+        fake = FakeLamp(ignore={b"\xe7\x02"})
+        async with light(fake) as lamp:
+            await lamp.set_power(True)
+        self.assertTrue(fake.on)
+
+    async def test_invalid_encrypted_acks_do_not_confirm_commands(self):
+        fake = FakeLamp(ignore={P.keep_alive()[:2]})
+        async with light(fake) as lamp:
+            fake._notify(P.power(True), fake._cipher)
+            fake._notify(P.keep_alive()[:-1] + b"\x00", fake._cipher)
+            fake._notify(P.keep_alive()[:2], fake._cipher)
+            self.assertIsNone(await lamp.send(P.keep_alive()))
+
+    async def test_reconnect_requests_a_new_key(self):
+        fake = FakeLamp()
+        lamp = light(fake)
+        async with lamp:
+            await lamp.set_power(True)
+        async with lamp:
+            self.assertTrue(await lamp.get_power())
+        self.assertEqual(len(fake.sent(b"\xe7\x01")), 2)
 
     async def test_concurrent_calls_share_one_connection(self):
         fake = FakeLamp()
@@ -174,6 +198,12 @@ class LightTests(unittest.IsolatedAsyncioTestCase):
                 await l.set_white(9000)
             with self.assertRaises(ValueError):
                 await l.set_brightness(0)
+            with self.assertRaises(ValueError):
+                await l.set_brightness(100.1)
+            with self.assertRaises(ValueError):
+                await l.set_white(10**400)
+            with self.assertRaises(ValueError):
+                await l.set_color(0, 256, 0)
         self.assertEqual(fake.sent(b"\x33\x05") + fake.sent(b"\x33\x04"), [])
 
 

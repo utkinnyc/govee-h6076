@@ -1,8 +1,9 @@
 # Govee H6076 Bluetooth LE protocol
 
-What `govee-h6076` sends to and expects from a Govee H6076 (Lyra floor lamp). The code is in
-[`src/govee_h6076/protocol.py`](../src/govee_h6076/protocol.py) (frames and cipher, no Bluetooth) and
-[`src/govee_h6076/light.py`](../src/govee_h6076/light.py) (connection, handshake, acknowledgements).
+The shared Rust core defines [H6076 frames and colour encoding](../rust/core/src/lib.rs)
+and the [per-connection protocol](../rust/core/src/session.rs). The Python SDK exposes
+[packet helpers](../src/govee_h6076/protocol.py) and handles
+[Bluetooth I/O](../src/govee_h6076/light.py).
 
 The protocol was reverse-engineered by the community, not by this project. See [Sources](#sources).
 
@@ -51,6 +52,12 @@ Handshake, right after connecting and subscribing to notifications:
 3. Send `e7 02 <17 random bytes>` under the pre-shared key to confirm. The lamp acknowledges, but
    the session key works without waiting for that acknowledgement.
 4. Every later frame, both ways, uses the session key.
+
+Create a fresh `Session` for each connection. For each request, pass its original plaintext
+and each notification to `receive`. Only a 20-byte reply with a valid checksum and matching
+first two bytes completes the exchange. Ignore other notifications without restarting the
+timer. If the timer expires, call `on_timeout`. The first handshake step fails after 6 s
+without a key. The second step allows 1 s for confirmation before proceeding with that key.
 
 On the encrypted channel, plain frames are ignored and the lamp drops the link after about 10 s.
 On the plain channel there is no handshake and frames go out unencrypted.
