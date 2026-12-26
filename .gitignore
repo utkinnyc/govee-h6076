@@ -13,3 +13,7 @@ htmlcov/
 .DS_Store
 # Local lamp role mapping, if kept next to the code
 config.json
+
+/target/
+/rust/core/target/
+/rust/core/Cargo.lock

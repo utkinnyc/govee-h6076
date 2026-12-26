@@ -17,7 +17,7 @@ from collections.abc import AsyncIterator, Callable, Iterable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from . import protocol as P
+from . import _native, protocol as P
 from .scenes import Setting, setting_frames
 
 
@@ -169,7 +169,7 @@ class Light:
             if len(wire) != P.FRAME_LEN:
                 continue
             plain = cipher.decrypt(wire) if cipher else wire
-            if P.frame(*plain[:-1]) == plain:
+            if _native.valid(plain):
                 yield plain
 
     async def _exchange(self, plain: bytes, cipher: P.FrameCipher | None,

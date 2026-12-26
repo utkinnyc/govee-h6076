@@ -1,30 +1,96 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
-  test:
-    # Private repo: Actions minutes on macOS and Windows cost 10x and 2x, so every Python
-    # version runs on Linux and the other two systems run the newest one.
+  core:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          cargo fmt --check
+          cargo fmt --manifest-path rust/core/Cargo.toml --check
+          cargo clippy --manifest-path rust/core/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path rust/core/Cargo.toml
+          rustup target add riscv32imafc-unknown-none-elf
+          cargo build --manifest-path rust/core/Cargo.toml --release --target riscv32imafc-unknown-none-elf
+
+  sdist:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: |
+          python -m pip install build twine
+          python -m build --sdist
+          python -m twine check --strict dist/*
+          python -m pip install dist/*.tar.gz
+          python -B -m unittest discover -s tests -v
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-source
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  wheels:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
-        python: ["3.10", "3.11", "3.12", "3.13"]
-        include:
-          - { os: macos-latest, python: "3.13" }
-          - { os: windows-latest, python: "3.13" }
+        os: [ubuntu-24.04, macos-15, macos-15-intel, windows-2025]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          maturin-version: v1.17.1
+          manylinux: "2_28"
+          args: --release --locked --out dist --interpreter ${{ runner.os == 'Linux' && 'python3.13' || 'python' }}
+      - name: Test the built wheel and check the release version
+        shell: bash
+        run: |
+          python -m pip install dist/*.whl
+          python -B -m unittest discover -s tests -v
+          govee-h6076 --help
+          python - <<'PY'
+          import os
+          from importlib.metadata import version
+          from govee_h6076 import __version__, _native
+
+          if __version__ != version("govee-h6076"):
+              raise SystemExit("SDK and package versions differ")
+          if os.environ["GITHUB_REF_TYPE"] == "tag" and os.environ["GITHUB_REF_NAME"] != f"v{__version__}":
+              raise SystemExit("Tag must match the installed SDK version")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.os }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  compatibility:
+    needs: wheels
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        python: ["3.10", "3.11", "3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      - run: pip install .
-      - run: python -B -m unittest discover -s tests -v
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-ubuntu-24.04
+          path: dist
+      - run: |
+          python -m pip install dist/*.whl
+          python -B -m unittest discover -s tests -v

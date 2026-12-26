@@ -1,6 +1,6 @@
 [build-system]
-requires = ["setuptools>=77"]
-build-backend = "setuptools.build_meta"
+requires = ["maturin>=1.17.1,<2"]
+build-backend = "maturin"
 
 [project]
 name = "govee-h6076"
@@ -44,11 +44,7 @@ Issues = "https://github.com/utkinnyc/govee-h6076/issues"
 [project.scripts]
 govee-h6076 = "govee_h6076.cli:main"
 
-[tool.setuptools.dynamic]
-version = { attr = "govee_h6076.__version__" }
-
-[tool.setuptools.packages.find]
-where = ["src"]
-
-[tool.setuptools.package-data]
-govee_h6076 = ["py.typed"]
+[tool.maturin]
+python-source = "src"
+module-name = "govee_h6076._native"
+locked = true
