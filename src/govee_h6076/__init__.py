@@ -9,4 +9,4 @@ __all__ = [
     "SCENES", "ConfigError", "ConnectionFailed", "DiscoveredLight", "GoveeError", "Light",
     "NoAcknowledgement", "discover", "lamp_setting", "load_roles", "setting_frames",
 ]
-__version__ = "0.1.0"
+__version__ = "0.1.1"
