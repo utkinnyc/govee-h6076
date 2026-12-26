@@ -12,8 +12,9 @@ one. The connection is always closed on leaving the ``async with`` block, even a
 from __future__ import annotations
 
 import asyncio
+import os
 import time
-from collections.abc import AsyncIterator, Callable, Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -84,6 +85,11 @@ def _bleak_client(device: Any, timeout: float) -> BleClient:
     return BleakClient(device, timeout=timeout)
 
 
+def _validation_number(value: int) -> float:
+    # Limit Python integers before converting to f64, but preserve fractional inputs.
+    return P._i64(value) if isinstance(value, int) else value
+
+
 class Light:
     """One connection to one lamp: connect, handshake, write frames, wait for replies."""
 
@@ -95,7 +101,7 @@ class Light:
         self.connect_timeout = connect_timeout
         self._factory = client_factory or _bleak_client
         self._client: BleClient | None = None
-        self._cipher: P.FrameCipher | None = None
+        self._session: _native.Session | None = None
         self._send_lock = asyncio.Lock()
         self._replies: asyncio.Queue[bytes] = asyncio.Queue()
 
@@ -119,21 +125,20 @@ class Light:
     async def connect(self) -> None:
         """Connect and, on the encrypted channel, agree a session key. Raises ConnectionFailed."""
         await self.close()
-        self._replies, self._cipher = asyncio.Queue(), None
+        self._replies = asyncio.Queue()
         self._client = self._factory(self.target.device or self.target.address, self.connect_timeout)
         try:
             await self._client.connect()
             await self._client.start_notify(P.NOTIFY_CHAR, self._on_notify)
-            if self.target.encrypted:
-                psk = P.FrameCipher(P.PRE_SHARED_KEY)
-                reply = await self._exchange(P.handshake(1), psk, 6.0)
-                if reply is None:
-                    raise ConnectionFailed(
-                        f"{self.id}: no session key (is another app connected to this lamp?)")
-                key = reply[2:18]
-                # The lamp confirms e7 02, but keys work without seeing it; don't fail on it.
-                await self._exchange(P.handshake(2), psk, 1.0)
-                self._cipher = P.FrameCipher(key)
+            session = _native.Session(self.target.encrypted)
+            while not session.is_ready():
+                request, timeout_ms = session.next_handshake(os.urandom(17))
+                if await self._exchange(request, session, timeout_ms / 1000) is None:
+                    session.on_timeout()
+                    if not session.is_ready():
+                        raise ConnectionFailed(
+                            f"{self.id}: no session key (is another app connected to this lamp?)")
+            self._session = session
         except BaseException as e:
             await self.close()
             if isinstance(e, GoveeError) or not isinstance(e, Exception):
@@ -141,7 +146,7 @@ class Light:
             raise ConnectionFailed(f"{self.id}: {e or type(e).__name__}") from e
 
     async def close(self) -> None:
-        client, self._client, self._cipher = self._client, None, None
+        client, self._client, self._session = self._client, None, None
         if client is not None:
             try:
                 if client.is_connected:
@@ -154,25 +159,7 @@ class Light:
     def _on_notify(self, _char: Any, data: bytearray) -> None:
         self._replies.put_nowait(bytes(data))
 
-    async def _replies_until(self, cipher: P.FrameCipher | None,
-                             timeout: float) -> AsyncIterator[bytes]:
-        deadline = time.monotonic() + timeout
-        seen: set[bytes] = set()
-        while (left := deadline - time.monotonic()) > 0:
-            try:
-                wire = await asyncio.wait_for(self._replies.get(), left)
-            except asyncio.TimeoutError:
-                return
-            if wire in seen:  # the lamp retransmits replies; one per request is enough
-                continue
-            seen.add(wire)
-            if len(wire) != P.FRAME_LEN:
-                continue
-            plain = cipher.decrypt(wire) if cipher else wire
-            if _native.valid(plain):
-                yield plain
-
-    async def _exchange(self, plain: bytes, cipher: P.FrameCipher | None,
+    async def _exchange(self, plain: bytes, session: _native.Session,
                         timeout: float) -> bytes | None:
         """Write one frame, return the reply with the same first two bytes, or None on timeout.
 
@@ -183,10 +170,20 @@ class Light:
             raise GoveeError(f"{self.id}: not connected")
         while not self._replies.empty():
             self._replies.get_nowait()
-        wire = cipher.encrypt(plain) if cipher else plain
+        wire = session.encode(plain, P._aes_block)
         await self._client.write_gatt_char(P.WRITE_CHAR, wire, response=False)
-        async for reply in self._replies_until(cipher, timeout):
-            if reply[:2] == plain[:2]:
+        deadline = time.monotonic() + timeout
+        seen: set[bytes] = set()
+        while (left := deadline - time.monotonic()) > 0:
+            try:
+                wire = await asyncio.wait_for(self._replies.get(), left)
+            except asyncio.TimeoutError:
+                break
+            if wire in seen:  # the lamp retransmits replies; one per request is enough
+                continue
+            seen.add(wire)
+            reply = session.receive(plain, wire, P._aes_block)
+            if reply is not None:  # Empty bytes acknowledge a handshake without exposing the key.
                 return reply
         return None
 
@@ -194,8 +191,10 @@ class Light:
         """Low level: write one frame; return its acknowledgement, or None without one."""
         # One reply queue per lamp. Concurrent requests must not consume each other's replies.
         async with self._send_lock:
+            if self._session is None:
+                raise GoveeError(f"{self.id}: not connected")
             wait = self.ack_timeout if timeout is None else timeout
-            return await self._exchange(plain, self._cipher, wait)
+            return await self._exchange(plain, self._session, wait)
 
     async def command(self, plain: bytes) -> bytes:
         """Write one frame and require its acknowledgement."""
@@ -213,19 +212,20 @@ class Light:
         await self.command(P.power(on))
 
     async def set_brightness(self, percent: int) -> None:
-        lo, hi = P.BRIGHTNESS_RANGE
-        if not lo <= percent <= hi:
+        if not _native.valid_brightness(_validation_number(percent)):
+            lo, hi = P.BRIGHTNESS_RANGE
             raise ValueError(f"brightness must be {lo}-{hi} %, got {percent}")
         await self.command(P.brightness(percent))
 
     async def set_white(self, kelvin: int) -> None:
-        lo, hi = P.KELVIN_RANGE
-        if not lo <= kelvin <= hi:
+        if not _native.valid_kelvin(_validation_number(kelvin)):
+            lo, hi = P.KELVIN_RANGE
             raise ValueError(f"colour temperature must be {lo}-{hi} K, got {kelvin}")
         await self.command(P.white(kelvin))
 
     async def set_color(self, r: int, g: int, b: int) -> None:
-        if not all(0 <= c <= 255 for c in (r, g, b)):
+        rgb = (_validation_number(r), _validation_number(g), _validation_number(b))
+        if not _native.valid_rgb(rgb):
             raise ValueError("RGB components must be 0-255")
         await self.command(P.color(r, g, b))
 

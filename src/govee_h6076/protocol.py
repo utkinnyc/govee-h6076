@@ -6,7 +6,6 @@ docs/PROTOCOL.md for the frames and the sources.
 
 from __future__ import annotations
 
-import math
 import os
 
 from . import _native
@@ -70,13 +69,7 @@ def clamp_kelvin(kelvin: int) -> int:
 
 def kelvin_preview(kelvin: int) -> tuple[int, int, int]:
     """Approximate sRGB of a black body at ``kelvin`` (Tanner Helland's fit)."""
-    t = kelvin / 100
-    r = 255 if t <= 66 else 329.698727446 * ((t - 60) ** -0.1332047592)
-    g = (99.4708025861 * math.log(t) - 161.1195681661 if t <= 66
-         else 288.1221695283 * ((t - 60) ** -0.0755148492))
-    b = 255 if t >= 66 else (0 if t <= 19 else 138.5177312231 * math.log(t - 10) - 305.0447927307)
-    r8, g8, b8 = (int(max(0, min(255, v))) for v in (r, g, b))
-    return r8, g8, b8
+    return _native.kelvin_preview(kelvin)
 
 
 def handshake(step: int) -> bytes:
@@ -93,25 +86,24 @@ def parse_rgb(text: str) -> tuple[int, int, int]:
     return r, g, b
 
 
+def _aes_block(key: bytes, encrypt: bool, block: bytes) -> bytes:
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+    cipher = Cipher(algorithms.AES(key), modes.ECB())
+    op = cipher.encryptor() if encrypt else cipher.decryptor()
+    return op.update(block) + op.finalize()
+
+
 class FrameCipher:
     """AES-128 ECB over whole 16-byte blocks, RC4 (same key) over the remainder."""
 
     def __init__(self, key: bytes) -> None:
-        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-
         if len(key) != 16:
             raise ValueError("key must be 16 bytes")
         self._key = bytes(key)
-        self._aes = Cipher(algorithms.AES(self._key), modes.ECB())
-
-    def _run(self, data: bytes, encrypt: bool) -> bytes:
-        n = len(data) // 16 * 16
-        op = self._aes.encryptor() if encrypt else self._aes.decryptor()
-        head = op.update(bytes(data[:n])) + op.finalize() if n else b""
-        return head + _native.transform_tail(self._key, bytes(data[n:]))
 
     def encrypt(self, plain: bytes) -> bytes:
-        return self._run(plain, True)
+        return _native.transform(self._key, True, bytes(plain), _aes_block)
 
     def decrypt(self, wire: bytes) -> bytes:
-        return self._run(wire, False)
+        return _native.transform(self._key, False, bytes(wire), _aes_block)

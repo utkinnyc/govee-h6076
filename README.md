@@ -157,9 +157,14 @@ licensed). Frames, the encrypted channel, the handshake and the sources are in
 
 ## Development
 
-The allocation-free Rust crate in `rust/core` owns packet construction, checksums, and
-the protocol's stream cipher for trailing bytes. The Python package uses it through
-PyO3 and Maturin. Bluetooth, randomness, and AES come from the host platform.
+The allocation-free [Rust core](rust/core) builds and validates packets, checks device
+limits and calculates colour previews. Its [session](rust/core/src/session.rs) runs the
+handshake, selects the key, applies the frame cipher and matches acknowledgements.
+The Python SDK uses the core through PyO3. Embedded clients can use it directly with
+`no_std`.
+
+Each platform supplies Bluetooth I/O, timers, random bytes and AES-128 block operations.
+The Python package also provides the async API, named scenes, configuration and CLI.
 
 ```sh
 python3 -m venv .venv

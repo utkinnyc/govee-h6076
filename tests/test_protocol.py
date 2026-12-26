@@ -56,6 +56,13 @@ class Frames(unittest.TestCase):
         for k in range(2700, 6501, 100):
             self.assertEqual(P.white(kelvin=k)[9:12], bytes(P.kelvin_preview(k)))
 
+    def test_preview_is_not_rounded_or_clamped_to_the_device_range(self):
+        self.assertEqual(P.kelvin_preview(1000), (255, 67, 0))
+        self.assertEqual(P.kelvin_preview(5651), (255, 240, 226))
+        self.assertEqual(P.kelvin_preview(9000), (209, 222, 255))
+        with self.assertRaises(ValueError):
+            P.kelvin_preview(0)
+
     def test_numeric_coercion_and_extreme_inputs(self):
         self.assertEqual(P.brightness(percent=48.9), P.brightness(48))
         self.assertEqual(P.brightness(10**100), P.brightness(100))
