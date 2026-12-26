@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "govee-h6076"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "govee-h6076-core",
  "pyo3",
