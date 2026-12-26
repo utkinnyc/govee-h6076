@@ -46,6 +46,26 @@ class Frames(unittest.TestCase):
         self.assertEqual(P.brightness(0)[2], 1)
         self.assertEqual(P.brightness(250)[2], 100)
 
+    def test_raw_packet_preserves_truncation_and_byte_validation(self):
+        self.assertEqual(P.frame(*range(19), 999), bytes(range(19)) + b"\x13")
+        for fn in (lambda: P.frame(-1), lambda: P.color(0, 256, 0), lambda: P.handshake(256)):
+            with self.assertRaises(ValueError):
+                fn()
+
+    def test_white_preview_matches_every_supported_temperature(self):
+        for k in range(2700, 6501, 100):
+            self.assertEqual(P.white(kelvin=k)[9:12], bytes(P.kelvin_preview(k)))
+
+    def test_numeric_coercion_and_extreme_inputs(self):
+        self.assertEqual(P.brightness(percent=48.9), P.brightness(48))
+        self.assertEqual(P.brightness(10**100), P.brightness(100))
+        self.assertEqual(P.white(-(10**100)), P.white(2700))
+        self.assertEqual(P.clamp_kelvin(kelvin=5650), 5700)
+
+    def test_handshake_includes_random_filler(self):
+        with mock.patch.object(P.os, "urandom", return_value=bytes(range(17))):
+            self.assertEqual(P.handshake(step=2), P.frame(0xe7, 2, *range(17)))
+
     def test_parse_rgb(self):
         self.assertEqual(P.parse_rgb("#ff8000"), (255, 128, 0))
         for bad in ("fff", "ff80001", "zzzzzz"):
@@ -67,6 +87,15 @@ class Cipher(unittest.TestCase):
         c = P.FrameCipher(P.PRE_SHARED_KEY)
         f = bytes(range(20))
         self.assertEqual(c.decrypt(c.encrypt(f)), f)
+
+    def test_cipher_preserves_block_boundary_and_resets_each_frame(self):
+        cipher = P.FrameCipher(bytes(range(16)))
+        plain = bytes(range(33))
+        wire = bytes.fromhex("0a940bb5416ef045f1c39458c653ea5a07feef74e1d5036e900eee118e949293c9")
+        self.assertEqual(cipher.encrypt(plain), wire)
+        self.assertEqual(cipher.decrypt(wire), plain)
+        for length in range(34):
+            self.assertEqual(cipher.decrypt(cipher.encrypt(plain[:length])), plain[:length])
 
 
 class Scenes(unittest.TestCase):

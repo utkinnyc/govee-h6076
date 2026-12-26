@@ -1,0 +1,21 @@
+[package]
+name = "govee-h6076"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Python bindings for the Govee H6076 packet codec"
+include = [
+    "/rust/python/*.rs", "/src/govee_h6076/*.py", "/src/govee_h6076/*.pyi",
+    "/src/govee_h6076/py.typed", "/tests/*.py", "/docs/PROTOCOL.md",
+    "/README.md", "/LICENSE", "/pyproject.toml",
+]
+
+[lib]
+name = "_native"
+path = "rust/python/lib.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+govee-h6076-core = { path = "rust/core" }
+pyo3 = { version = "0.30.1", features = ["abi3-py310"] }
