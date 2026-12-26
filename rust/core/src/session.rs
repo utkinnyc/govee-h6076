@@ -8,11 +8,11 @@ pub fn transform<E>(
     data: &mut [u8],
     mut aes: impl FnMut(&Key, bool, &mut Key) -> Result<(), E>,
 ) -> Result<(), E> {
-    let (blocks, tail) = data.as_chunks_mut::<16>();
-    for block in blocks {
-        aes(key, encrypt, block)?;
+    let mut blocks = data.chunks_exact_mut(16);
+    for block in &mut blocks {
+        aes(key, encrypt, block.try_into().unwrap())?;
     }
-    transform_tail(key, tail);
+    transform_tail(key, blocks.into_remainder());
     Ok(())
 }
 
@@ -122,11 +122,8 @@ impl Session {
         if !self.accepts(request) || request.len() < 2 {
             return Ok(None);
         }
-        if self.phase != Phase::Plain
-            && let Err(error) = transform(self.key(), false, &mut reply, aes)
-        {
-            clear(&mut reply);
-            return Err(error);
+        if self.phase != Phase::Plain {
+            transform(self.key(), false, &mut reply, aes).inspect_err(|_| clear(&mut reply))?;
         }
         let result = if !valid(&reply) || reply[..2] != request[..2] {
             None

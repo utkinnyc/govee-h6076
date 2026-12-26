@@ -2,6 +2,7 @@
 name = "govee-h6076-core"
 version = "0.2.0"
 edition = "2024"
+rust-version = "1.85"
 license = "MIT"
 description = "Allocation-free Govee H6076 packet codec and session state machine"
 publish = false
