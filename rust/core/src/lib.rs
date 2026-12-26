@@ -2,6 +2,9 @@
 //! H6076 packet definitions shared by the Python SDK and embedded clients.
 //! Transport, randomness and AES block operations belong to the platform.
 
+mod session;
+pub use session::{Reply, Session, transform};
+
 pub const FRAME_LEN: usize = 20;
 pub type Frame = [u8; FRAME_LEN];
 pub type Key = [u8; 16];
@@ -12,6 +15,49 @@ pub const MAX_KELVIN: u16 = 6500;
 pub const KELVIN_STEP: u16 = 100;
 pub const MIN_BRIGHTNESS: u8 = 1;
 pub const MAX_BRIGHTNESS: u8 = 100;
+
+pub fn valid_brightness(percent: f64) -> bool {
+    (f64::from(MIN_BRIGHTNESS)..=f64::from(MAX_BRIGHTNESS)).contains(&percent)
+}
+
+pub fn valid_kelvin(kelvin: f64) -> bool {
+    (f64::from(MIN_KELVIN)..=f64::from(MAX_KELVIN)).contains(&kelvin)
+}
+
+pub fn valid_rgb(rgb: [f64; 3]) -> bool {
+    rgb.iter().all(|channel| (0.0..=255.0).contains(channel))
+}
+
+/// Tanner Helland's approximation for arbitrary positive temperatures.
+/// Supply ln and pow from the host math library. Firmware white packets use
+/// the precomputed values below and need no floating-point math library.
+pub fn kelvin_preview(
+    kelvin: f64,
+    ln: impl Fn(f64) -> f64,
+    pow: impl Fn(f64, f64) -> f64,
+) -> Option<[u8; 3]> {
+    if kelvin <= 0.0 {
+        return None;
+    }
+    let t = kelvin / 100.0;
+    let (r, g) = if t <= 66.0 {
+        (255.0, 99.4708025861 * ln(t) - 161.1195681661)
+    } else {
+        (
+            329.698727446 * pow(t - 60.0, -0.1332047592),
+            288.1221695283 * pow(t - 60.0, -0.0755148492),
+        )
+    };
+    let b = if t >= 66.0 {
+        255.0
+    } else if t <= 19.0 {
+        0.0
+    } else {
+        138.5177312231 * ln(t - 10.0) - 305.0447927307
+    };
+    // Float-to-u8 casts truncate and saturate at the channel limits.
+    Some([r as u8, g as u8, b as u8])
+}
 
 fn checksum(bytes: &[u8]) -> u8 {
     bytes.iter().fold(0, |acc, &byte| acc ^ byte)
@@ -108,7 +154,11 @@ pub fn transform_tail(key: &Key, tail: &mut [u8]) {
         let index = state[i as usize].wrapping_add(state[j as usize]);
         *byte ^= state[index as usize];
     }
-    for byte in &mut state {
+    clear(&mut state);
+}
+
+fn clear(bytes: &mut [u8]) {
+    for byte in bytes {
         // SAFETY: each byte is exclusively borrowed and valid. Keep the
         // previous firmware's explicit cleanup even in optimized builds.
         unsafe { core::ptr::write_volatile(byte, 0) };
